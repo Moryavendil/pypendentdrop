@@ -44,7 +44,7 @@ def format_roi(image: np.ndarray, roi: Roi = None) -> Roi:
             tlx = 0
 
     if tly is None:
-        trace('format_roi: TLX not provided.')
+        trace('format_roi: TLY not provided.')
         tly = 0
     else:
         if not (0 <= tly < height):
@@ -66,8 +66,8 @@ def format_roi(image: np.ndarray, roi: Roi = None) -> Roi:
     else:
         if not (tly < bry <= height):
             warning(
-                f'BRY="{bry}" does not verify TLY={tly} < BRY <= height={height}. Its was overriden: BRX=None (=height)')
-            brx = None
+                f'BRY="{bry}" does not verify TLY={tly} < BRY <= height={height}. Its was overriden: BRY=None (=height)')
+            bry = None
 
     trace(f'format_roi: {roi} -> {[tlx, tly, brx, bry]}')
     return [tlx, tly, brx, bry]
@@ -167,7 +167,11 @@ def threshold_otsu(image:np.ndarray) -> float:
     """
     if image.min() == image.max():
         return float(image[0,0])
-    counts, bin_edges = np.histogram(image.ravel(), bins=np.arange(image.min()-0.5, image.max()+.5+1, 1))
+    # Bins of width 1 centred on integers, from the rounded minimum to the rounded maximum, so that the first and last bins
+    # are never empty. (With non-integer extremes, e.g. colour images averaged into thirds, an empty last bin gave a NaN
+    # class mean, which argmax picked: the threshold was the maximum of the image.) Round half up, as bins are [a, b).
+    lowest, highest = np.floor(image.min() + 0.5), np.floor(image.max() + 0.5)
+    counts, bin_edges = np.histogram(image.ravel(), bins=np.arange(lowest - 0.5, highest + 1, 1))
     bin_centers:np.ndarray = (bin_edges[1:] + bin_edges[:-1]) / 2
     # trace(f'bin centers: {bin_centers}') # a bit too much lol
 
@@ -204,9 +208,8 @@ def auto_threshold(image: np.ndarray, roi: Roi = None) -> float:
     roi = format_roi(image, roi=roi)
     trace(f"auto_threshold: Trying to find Otsu's optimal threshold")
     try:
-        # threshold:int = otsu_threshold_slower(image[roi[0]:roi[2], roi[1]:roi[3]])
-        # threshold: int = otsu_threshold_faster(image[roi[0]:roi[2], roi[1]:roi[3]])
-        threshold: int = int(np.rint(threshold_otsu(image[roi[0]:roi[2], roi[1]:roi[3]])))
+        # the image is indexed [row, column] = [y, x], and roi = [TLx, TLy, BRx, BRy]
+        threshold: int = int(np.rint(threshold_otsu(image[roi[1]:roi[3], roi[0]:roi[2]])))
     except:
         threshold = 127
         error('Encountered an error while computing the best threshold.')

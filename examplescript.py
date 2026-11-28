@@ -60,7 +60,7 @@ import matplotlib.pyplot as plt
 from pypendentdrop import ppdplot # a small subpackage to help at plotting
 
 if not optimization_successful:
-    fig, (ax1, ax1) = plt.subplots(1, 1)
+    fig, ax1 = plt.subplots(1, 1)
     ppdplot.plot_image_contour(ax1, image, contour, estimated_parameters, 'estimated', roi=roi)
     plt.savefig('deleteme_estimatedparameters.png', dpi=300)
 else:

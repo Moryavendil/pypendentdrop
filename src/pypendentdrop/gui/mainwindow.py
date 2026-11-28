@@ -99,6 +99,11 @@ class ppd_mainwindow(QMainWindow, Ui_PPD_MainWindow):
     def try_to_load_image(self):
         fileName:str = self.imageFileLineEdit.text()
         if self.plotWidget.load_image(filepath=fileName):
+            # allow thresholds over the full range of the image (e.g. 0-65535 for 16-bit images)
+            levelMin, levelMax = self.plotWidget.levelRange
+            self.customThresholdSpinBox.setRange(int(np.floor(levelMin)), int(np.ceil(levelMax)))
+            # the threshold was computed while loading the image, possibly clipped to the previous range
+            self.autoThresholdToggled()
             self.displayStackedWidget.setCurrentIndex(1)
             self.analysisTabs.setTabEnabled(1, True)
         else:
@@ -271,17 +276,21 @@ class ppd_mainwindow(QMainWindow, Ui_PPD_MainWindow):
             self.bondSpinBox.setValue(0)
         return canDoOptimization
 
+    def get_to_fit(self) -> List[bool]:
+        """Which parameters to fit, in the order of :meth:`Parameters.get_fitparams`: angle, x, y, r0, lcap."""
+        return [self.anglegCheckBox.isChecked(),
+                self.tipxCheckBox.isChecked(),
+                self.tipyCheckBox.isChecked(),
+                self.r0CheckBox.isChecked(),
+                self.caplengthCheckBox.isChecked()]
+
     def optimizeParameters(self):
         if self.canComputeProfile():
 
             threshold = self.customThresholdSpinBox.value()
             mainContour = self.plotWidget.isoCurve_level(level=threshold)
 
-            to_fit=[self.anglegCheckBox.isChecked(),
-                    self.tipyCheckBox.isChecked(),
-                    self.tipxCheckBox.isChecked(),
-                    self.r0CheckBox.isChecked(),
-                    self.caplengthCheckBox.isChecked()]
+            to_fit = self.get_to_fit()
             trace(f'optimizeParameters: to_fit={to_fit} (from checkboxes)')
 
             opti_success, self.parameters = optimize_profile(mainContour, parameters_initialguess=self.parameters, to_fit=to_fit)

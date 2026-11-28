@@ -1,0 +1,52 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Python ${{ matrix.python-version }}
+    runs-on: ubuntu-latest
+    # the suite takes ~15 s: fail quickly if a fit hangs, instead of after GitHub's default of 6 hours
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+    env:
+      # headless GUI and plots
+      QT_QPA_PLATFORM: offscreen
+      MPLBACKEND: Agg
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install the system libraries needed by Qt
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgl1 libx11-6 libxext6 libfontconfig1
+
+      - name: Install pypendentdrop with all the optional dependencies
+        run: python -m pip install -e ".[full,test]"
+
+      # The GUI tests are skipped when Qt cannot be imported: make sure this does not happen silently here
+      - name: Check that the GUI can be imported
+        run: python -c "import pypendentdrop.gui.mainwindow"
+
+      - name: Run the tests
+        run: python -m pytest -v -ra

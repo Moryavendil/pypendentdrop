@@ -55,6 +55,8 @@ class ppd_plotWidget(pg.GraphicsLayoutWidget):
         self.plot.autoRange()
 
         self.defaultLevel:float = 127
+        # range of the gray levels shown in the histogram (extended for e.g. 16-bit images)
+        self.levelRange:Tuple[float, float] = (0, 255)
         
         # Item for displaying image data
         self.imageItem = pg.ImageItem()
@@ -112,6 +114,7 @@ class ppd_plotWidget(pg.GraphicsLayoutWidget):
             self.isoCtrlLine.setValue(self.defaultLevel)
 
             self.hist.setLevels(self.data.min(), self.data.max())
+            self._updateLevelRange()
 
             if self.computedProfilePlotDataItem is not None:
                 self.computedProfilePlotDataItem.setVisible(False)
@@ -173,9 +176,7 @@ class ppd_plotWidget(pg.GraphicsLayoutWidget):
         self.hist = pg.HistogramLUTItem()
         self.hist.setImageItem(self.imageItem)
         self.hist.vb.setMouseEnabled(y=False) # disable axis movement
-        self.hist.setHistogramRange(0, 255)
-        self.hist.region.setBounds((0, 255))
-        self.hist.vb.setLimits(yMin=0-5, yMax=255+5)
+        self._applyLevelRange()
         self.hist.setLevels(self.data.min(), self.data.max())
         
         self.addItem(self.hist)
@@ -188,6 +189,19 @@ class ppd_plotWidget(pg.GraphicsLayoutWidget):
         # self.isoCtrlLine.sigDragged.connect(self.updateIsocurve)
         
         self.hist.vb.addItem(self.isoCtrlLine)
+
+    def _updateLevelRange(self):
+        """Extends the range of gray levels to the values of the current image (8-bit images keep 0-255)."""
+        self.levelRange = (min(0., float(self.data.min())), max(255., float(self.data.max())))
+        trace(f'plotWidget: level range is now {self.levelRange}')
+        self._applyLevelRange()
+
+    def _applyLevelRange(self):
+        low, high = self.levelRange
+        margin = (high - low) / 50
+        self.hist.setHistogramRange(low, high)
+        self.hist.region.setBounds((low, high))
+        self.hist.vb.setLimits(yMin=low - margin, yMax=high + margin)
 
     def set_manualIsoCurve_immobile(self, immobile:bool):
         self.isoCtrlLine.setMovable(not(immobile))

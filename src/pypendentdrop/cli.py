@@ -7,16 +7,25 @@ from . import logfacility
 from .ppd_parse import generate_parser
 
 def is_valid_float(element: any) -> bool:
+    """Whether ``element`` can be converted to a strictly positive float."""
     if element is None:
         return False
     try:
-        if float(element) < 0:
-            warning('The number cannot be negative !?')
+        if not float(element) > 0:
+            warning(f'The value must be strictly positive (got {element})')
             return False
         return True
     except ValueError:
         warning(f'This is not a number: {element}')
         return False
+
+def first_not_none(*values):
+    """Returns the first value that is not None (0 is a valid value), or None."""
+    for value in values:
+        if value is not None:
+            return value
+    return None
+
 def main():
     parser = generate_parser('Command Line Interface')
 
@@ -40,6 +49,7 @@ def main():
         imagefile:str = str(input('Image file path: '))
         logger.debug(f'Image path provided: {imagefile}')
         import_success, img = import_image(imagefile)
+    logger.debug(f'Import image successful.')
 
     ### Getting the pixel density
     px_per_mm = args.p
@@ -56,13 +66,6 @@ def main():
         px_per_mm:str = str(input('Pixel density (px/mm): '))
         logger.debug(f'Pixel density provided: {px_per_mm} px/mm')
     px_per_mm:float = float(px_per_mm)
-
-    import_success, img = import_image(imagefile)
-    if import_success:
-        logger.debug(f'Import image successful.')
-    else:
-        logger.error(f'Could not retreive the image at {imagefile}')
-        sys.exit(200)
 
     height, width = img.shape
     logger.debug(f'Image shape: {height}x{width}')
@@ -99,11 +102,11 @@ def main():
 
     initial_parameters = Parameters()
     initial_parameters.set_px_density(px_per_mm)
-    initial_parameters.set_a_deg(args.ai or estimated_parameters.get_a_deg())
-    initial_parameters.set_x_px(args.xi or estimated_parameters.get_x_px())
-    initial_parameters.set_y_px(args.yi or estimated_parameters.get_y_px())
-    initial_parameters.set_r_mm(args.ri or estimated_parameters.get_r_mm())
-    initial_parameters.set_l_mm(args.li or estimated_parameters.get_l_mm())
+    initial_parameters.set_a_deg(first_not_none(args.ai, estimated_parameters.get_a_deg()))
+    initial_parameters.set_x_px(first_not_none(args.xi, estimated_parameters.get_x_px()))
+    initial_parameters.set_y_px(first_not_none(args.yi, estimated_parameters.get_y_px()))
+    initial_parameters.set_r_mm(first_not_none(args.ri, estimated_parameters.get_r_mm()))
+    initial_parameters.set_l_mm(first_not_none(args.li, estimated_parameters.get_l_mm()))
     initial_parameters.describe(printfn=debug, descriptor='initial')
 
     logger.debug(f'chi2: {compute_gap_dimensionless(cnt, parameters=initial_parameters)}')
@@ -126,7 +129,8 @@ def main():
                                                  method=None)
 
     if not opti_success:
-        logger.warning('Optimization failed :( Falling back to the estimated parameters.')
+        logger.error('Optimization failed: could not fit the drop profile, so no surface tension was computed.')
+        logger.error('You can provide a better initial estimation with --ai, --xi, --yi, --ri and --li.')
         sys.exit(-2)
     else:
         opti_params.describe(printfn=info, descriptor='optimized')

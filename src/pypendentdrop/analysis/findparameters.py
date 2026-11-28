@@ -1,5 +1,6 @@
 from typing import Tuple, Union, Optional, Dict, Any, List
 import math
+import warnings
 import numpy as np
 from scipy.integrate import odeint, trapezoid
 from scipy.optimize import minimize
@@ -68,6 +69,20 @@ class Parameters():
         """"""
         printfn(f"Parameters {'' if descriptor is None else ('(' + descriptor + ')')}" + repr(self))
 
+    def copy(self) -> 'Parameters':
+        """Returns a copy of these parameters.
+
+        The copy is independent: modifying it does not modify the original, and vice versa.
+
+        Returns
+        -------
+        parameters : Parameters
+            A new object with the same values (drop parameters, pixel density, gravity and density contrast).
+        """
+        new = type(self)()
+        new.__dict__.update(self.__dict__) # all the attributes are numbers (or None): a shallow copy is independent
+        return new
+
     ###### PIXEL SPACING / SIZE / DENSITY
     def get_px_density(self) -> float:
         """Get the density of pixels, in px/mm. Use ``set_px_density`` to set it.
@@ -90,6 +105,20 @@ class Parameters():
         return None if ((self._px_per_mm or 0) == 0) else 1/self._px_per_mm
     def set_px_spacing(self, pixel_spacing:float) -> None:
         self._px_per_mm = None if ((pixel_spacing or 0) == 0) else 1/pixel_spacing
+
+    def _px_to_mm(self, length_px:Optional[float]) -> Optional[float]:
+        """Converts a length from px to mm, or returns None if the length or the pixel density is unknown (None or 0)."""
+        return None if (length_px is None or not self._px_per_mm) else length_px / self._px_per_mm
+    def _mm_to_px(self, length_mm:Optional[float], setter_name:str) -> Optional[float]:
+        """Converts a length from mm to px for the public setters, warning if the pixel density is unknown (None or 0)."""
+        if length_mm is None:
+            return None
+        if not self._px_per_mm:
+            warnings.warn(f'Parameters.{setter_name}: the pixel density is not set, so a length in mm cannot be converted '
+                          f'to px and the value {length_mm} mm is ignored. Set the pixel density first (set_px_density).',
+                          stacklevel=3)
+            return None
+        return length_mm * self._px_per_mm
 
     ### ANGLE OF GRAVITY SHORT VERSION
     def get_a_rad(self) -> float:
@@ -151,9 +180,9 @@ class Parameters():
     def set_r_px(self, r0_px:float) -> None:
         self._r_px = r0_px
     def get_r_mm(self) -> float:
-        return None if (self._px_per_mm is None or self._r_px is None) else self._r_px / self._px_per_mm
+        return self._px_to_mm(self._r_px)
     def set_r_mm(self, r0_mm:float) -> None:
-        self._r_px = None if (r0_mm is None or self._px_per_mm is None) else r0_mm * self._px_per_mm
+        self._r_px = self._mm_to_px(r0_mm, 'set_r_mm')
 
     ### TIP RADIUS OF CURVATURE LONG VERSION
     def get_tipradius_px(self) -> float:
@@ -180,9 +209,10 @@ class Parameters():
         self._r_px = r0_px
     def get_tipradius_mm(self) -> float:
         """Get the radius of curvature at the tip, in millimeters. Use ``set_tipradius_mm`` to set it."""
-        return None if (self._px_per_mm is None or self._r_px is None) else self._r_px / self._px_per_mm
+        return self._px_to_mm(self._r_px)
     def set_tipradius_mm(self, r0_mm:float) -> None:
-        self._r_px = None if (r0_mm is None or self._px_per_mm is None) else r0_mm * self._px_per_mm
+        """Set the radius of curvature at the tip, in millimeters. The pixel density must be set first."""
+        self._r_px = self._mm_to_px(r0_mm, 'set_tipradius_mm')
 
     ### CAPILLARY LENGTH SHORT VERSION
     def get_l_px(self) -> float:
@@ -190,9 +220,9 @@ class Parameters():
     def set_l_px(self, lcap_px:float) -> None:
         self._l_px = lcap_px
     def get_l_mm(self) -> float:
-        return None if (self._px_per_mm is None or self._l_px is None) else self._l_px / self._px_per_mm
+        return self._px_to_mm(self._l_px)
     def set_l_mm(self, lcap_mm:float) -> None:
-        self._l_px = None if (lcap_mm is None or self._px_per_mm is None) else lcap_mm * self._px_per_mm
+        self._l_px = self._mm_to_px(lcap_mm, 'set_l_mm')
 
     ### CAPILLARY LENGTH LONG VERSION
     def get_caplength_mm(self) -> float:
@@ -209,14 +239,14 @@ class Parameters():
         return self.get_l_mm()
     def set_caplength_mm(self, lcap_mm:float):
         """
-        Manually sets the capillary length, in millimeters.
+        Manually sets the capillary length, in millimeters. The pixel density must be set first.
 
         Parameters
         ----------
         lcap_mm : float
             The capillary length, in millimeters.
         """
-        self.set_l_mm(lcap_mm=lcap_mm)
+        self._l_px = self._mm_to_px(lcap_mm, 'set_caplength_mm')
     def get_caplength_px(self) -> float:
         """
         Returns the capillary length, in pixels.
@@ -397,7 +427,7 @@ def estimate_parameters(image:np.ndarray, contour:np.ndarray, px_per_mm) -> Para
 
         if (np.abs(gravity_angle*180/np.pi) > 15):
             warning(f'WARN: the angle of gravity was detected to {round(gravity_angle*180/np.pi, 2)} deg.')
-            warning(f'WARN: This is likely an error so I put it back to {gravity_angle}.')
+            warning(f'WARN: This is likely an error so I put it back to 0 deg.')
             gravity_angle = 0
     except:
         warning(f"WARN: couldn't get gravity angle. Falling back to {gravity_angle}")
@@ -621,7 +651,11 @@ def integrated_contour(parameters:Parameters) -> np.ndarray:
 
 #compare computed profile to real profile
 def compute_gap_dimensionless(contour:np.ndarray, parameters:Parameters) -> float:
-    """The dimensionless area between the detected contour and the computed profile.
+    """The dimensionless gap between the detected contour and the computed profile (the quantity minimized by the fit).
+
+    On each side of the drop, the squared horizontal distance between the contour and the profile is integrated
+    along the vertical direction: G = sum over both sides of the integral of (x_contour - x_profile)^2 dz,
+    with all lengths in units of the capillary length. This is not the area between the two curves.
 
     Parameters
     ----------
@@ -639,7 +673,12 @@ def compute_gap_dimensionless(contour:np.ndarray, parameters:Parameters) -> floa
 
     return compute_gap_dimensionless_fromfitparams(fitparams=fitparams, contour=contour)
 def compute_gap_pixel(contour:np.ndarray, parameters:Parameters) -> float:
-    """The area between the detected contour and the computed profile, in squared pixels.
+    """The gap between the detected contour and the computed profile, expressed in squared pixels.
+
+    This is :func:`compute_gap_dimensionless <pypendentdrop.compute_gap_dimensionless>` converted to pixels:
+    G_px = G * l_px^3 is in cubic pixels, and this function returns G_px^(2/3).
+    It is not the area between the two curves: use it to compare fits of the same contour,
+    not as an absolute measure of the fit quality.
 
     Parameters
     ----------
@@ -650,7 +689,7 @@ def compute_gap_pixel(contour:np.ndarray, parameters:Parameters) -> float:
 
     Returns
     -------
-    gap_in_squared_px : float
+    gap_px : float
 
     """
     l_px = parameters.get_l_px()
@@ -701,14 +740,55 @@ def compute_gap_dimensionless_fromfitparams(fitparams:Fitparams, contour) -> flo
     difference = np.abs(trapezoid(DX1**2, Y1)) + np.abs(trapezoid(DX2**2, Y2))
     return difference
 
+# Below this dimensionless tip radius r0/lcap (a Bond number of 0.0025), the drop is a sphere to within any
+# measurement precision: the capillary length cannot be measured, and the profile integration becomes very slow.
+_MIN_TIP_RADIUS = 0.05
+# Value of the fit objective for unusable parameters (much larger than any gap in px^3)
+_UNUSABLE_PARAMETERS_PENALTY = 1e30
+# Above this RMS distance between the contour and the optimized profile, the fit probably ended in a wrong local minimum
+# (on test images, correct fits are at 0.1-0.4 px, and wrong minima at more than 6 px)
+_RMS_DISTANCE_WARNING_PX = 2.
+
+def _usable_fitparams(fitparams:Fitparams) -> bool:
+    """Whether a profile can be computed and compared to a contour with these parameters."""
+    values = np.array(fitparams, dtype=float) # None becomes NaN
+    if values.shape != (5,) or not np.all(np.isfinite(values)):
+        return False
+    r0_px, capillary_length_px = values[3], values[4]
+    return r0_px > 0 and capillary_length_px > 0 and r0_px / capillary_length_px >= _MIN_TIP_RADIUS
+
+def _fit_objective(fitparams:Fitparams, contour:np.ndarray) -> float:
+    """The quantity minimized by :func:`optimize_profile`: the gap between the contour and the profile, in px^3.
+
+    The dimensionless gap is measured in units of the capillary length, so it is the gap in px^3 divided by lcap_px^3:
+    minimizing it would reward large capillary lengths, and the fit would drift towards lcap -> infinity.
+    """
+    if not _usable_fitparams(fitparams):
+        return _UNUSABLE_PARAMETERS_PENALTY
+    return compute_gap_dimensionless_fromfitparams(fitparams, contour) * fitparams[4]**3
+
+def _rms_distance_px(fitparams:Fitparams, contour:np.ndarray) -> float:
+    """Approximate RMS horizontal distance between the contour and the profile, in px.
+
+    The gap in px^3 is divided by the total height of the two sides of the contour, taken as twice its vertical extent.
+    """
+    height_px = contour[1].max() - contour[1].min()
+    return float(np.sqrt(_fit_objective(fitparams, contour) / (2 * height_px)))
+
 # compute the optimal profile
 def optimize_profile(contour:np.ndarray, parameters_initialguess:Parameters,
                      to_fit:Optional[List[bool]]=None,
                      maxiter:Optional[int]=None, method:Optional[str]=None) -> Tuple[bool, Parameters]:
     """Computes the optimized parameters for the given ``contour``.
 
-    Minimises the :func:`dimensionless gap <pypendentdrop.compute_gap_dimensionless>` between the contour and the computed profile,
+    Minimises the gap between the contour and the computed profile, measured in pixels
+    (the :func:`dimensionless gap <pypendentdrop.compute_gap_dimensionless>` times the cube of the capillary length in px),
     using scipy's ``minimize``.
+
+    The fit fails if the initial guess is not usable (missing values, or a tip radius smaller than 0.05 capillary length,
+    i.e. a drop too small or too spherical for its capillary length to be measured), and if it ends on such values.
+    A warning is logged if the optimized profile is far from the contour (RMS distance above 2 px), which happens when
+    the fit ends in a wrong local minimum, typically because of a poor initial guess.
 
     Parameters
     ----------
@@ -717,7 +797,9 @@ def optimize_profile(contour:np.ndarray, parameters_initialguess:Parameters,
     parameters_initialguess : Parameters
         The initial guess of the parameters
     to_fit : Tuple[bool, bool, bool, bool, bool], optional
-        Whether of not to fit the parameters todo: better document this (SEE EXAMPLES)
+        Whether or not to fit each parameter, in the order of :meth:`Parameters.get_fitparams`:
+        (gravity angle, tip x position, tip y position, tip radius, capillary length).
+        A parameter set to False is kept at its initial value. By default, all parameters are fitted.
     maxiter : int, optional
         The maximum number of iterations. Depends on the method !
     method : str, optional
@@ -725,6 +807,10 @@ def optimize_profile(contour:np.ndarray, parameters_initialguess:Parameters,
 
     Returns
     -------
+    success : bool
+        Whether the optimization succeeded.
+    parameters : Parameters
+        The optimized parameters if the optimization succeeded, ``parameters_initialguess`` otherwise.
 
     """
     if method is None:
@@ -737,13 +823,18 @@ def optimize_profile(contour:np.ndarray, parameters_initialguess:Parameters,
         elif method == 'Nelder-Mead':
             maxiter = 2000 # should not take long
 
-    default_bounds = [(None, None),  # gravity_angle
-                      (None, None),  # y_tip_position
-                      (None, None),  # x_tip_position
-                      (0, None),  # r0_mm
-                      (0, None)] # capillary length (mm)
+    default_bounds = [(None, None),  # gravity_angle (rad)
+                      (None, None),  # x_tip_position (px)
+                      (None, None),  # y_tip_position (px)
+                      (0, None),  # r0 (px)
+                      (0, None)] # capillary length (px)
 
     fitparams_initial = parameters_initialguess.get_fitparams()
+
+    if not _usable_fitparams(fitparams_initial):
+        warning(f'optimize_profile: the initial guess cannot be used ({parameters_initialguess}). '
+                f'All the parameters must be set, and the tip radius must be at least {_MIN_TIP_RADIUS} capillary length.')
+        return False, parameters_initialguess
 
     bounds = [default_bounds[i] if to_fit[i] else (fitparams_initial[i], fitparams_initial[i]) for i in range(len(fitparams_initial))]
 
@@ -764,15 +855,23 @@ def optimize_profile(contour:np.ndarray, parameters_initialguess:Parameters,
     trace(f'Contour shape: {contour.shape} (min-max = {contour.min()}-{contour.max()})')
     trace(f'Optimization: {method} method (options: {options})')
 
+    def run_minimization(x0):
+        return minimize(_fit_objective, x0=x0, args=(contour_opti,), bounds=bounds, method=method, options=options)
+
     t1 = time.time()
-    minimization = minimize(compute_gap_dimensionless_fromfitparams, x0=np.array(fitparams_initial), args=(contour_opti),
-                            bounds=bounds, method=method, options=options)
+    minimization = run_minimization(np.array(fitparams_initial))
+    n_iterations, n_calls = minimization.nit, minimization.nfev
+    if minimization.success:
+        # Nelder-Mead may stop before reaching the minimum when its simplex collapses: restarting once from the
+        # result (with a new simplex) fixes this, and costs little when the minimum was already reached.
+        restart = run_minimization(minimization.x)
+        n_iterations, n_calls = n_iterations + restart.nit, n_calls + restart.nfev
+        if restart.success and restart.fun <= minimization.fun:
+            minimization = restart
     t2 = time.time()
     debug(f'optimize_profile: Optimisation time: {int((t2-t1)*1000)} ms')
 
-    optimization_success = minimization.success
-
-    debug(f'optimize_profile: {minimization.nit} iterations, {minimization.nfev} calls to function')
+    debug(f'optimize_profile: {n_iterations} iterations, {n_calls} calls to function')
     trace(f'optimize_profile: Minimization message: {minimization.message}')
 
     if not(minimization.success):
@@ -780,13 +879,19 @@ def optimize_profile(contour:np.ndarray, parameters_initialguess:Parameters,
         debug(f'Minimization unsuccessful: {minimization.message}')
         return False, parameters_initialguess
 
+    if not _usable_fitparams(minimization.x):
+        info('Minimizaton failed')
+        debug(f'Minimization ended on unusable parameters: {minimization.x}')
+        return False, parameters_initialguess
 
-    # copy `by hand'
-    # todo implement a copy method for the Parameters class and use it here
-    parameters_opti = Parameters()
-    parameters_opti.set_px_density(parameters_initialguess.get_px_density())
-    parameters_opti.set_g(parameters_initialguess.get_g())
-    parameters_opti.set_d(parameters_initialguess.get_d())
+    rms_distance_px = _rms_distance_px(minimization.x, contour_opti)
+    debug(f'optimize_profile: RMS distance between the contour and the optimized profile: {round(rms_distance_px, 3)} px')
+    if rms_distance_px > _RMS_DISTANCE_WARNING_PX:
+        warning(f'optimize_profile: the optimized profile is far from the contour (RMS distance {round(rms_distance_px, 1)} px). '
+                f'The fit probably ended in a wrong local minimum: try a better initial estimation.')
+
+
+    parameters_opti = parameters_initialguess.copy()
     # update with the optimized values
     parameters_opti.set_a_rad(minimization.x[0])
     parameters_opti.set_x_px(minimization.x[1])

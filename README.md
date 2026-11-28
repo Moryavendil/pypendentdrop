@@ -21,7 +21,7 @@ or, if you only want to use the command-line version (resp. the graphical versio
 
 To launch the gui version, use the command
 
-    ppt-gui
+    ppd-gui
 
 Use the relevant fields to provide an image, the pixel density of your image and the relevant physical parameters (density contrast, acceleration of gravity). Buttons allow you to estimate the parameters coarsely and to optimize this estimation. You can manually change and/or fix the values of the parameters.
 
@@ -29,7 +29,7 @@ Use the relevant fields to provide an image, the pixel density of your image and
 
 To use the command-line version, use
 
-    ppt-cli
+    ppd-cli
 
 Use the `-h` (help) option to list the availables options and the `-v` (verbose) option to display more information as the program goes.
 
