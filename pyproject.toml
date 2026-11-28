@@ -20,6 +20,7 @@ keywords = [
 "pendent", "pendant", "drop", "image", "analysis", "surface", "tension", "measure"
 ]
 dependencies = [
+    "numpy",
     "pillow",
     "contourpy >= 1.0",
     "scipy >= 1.7",
