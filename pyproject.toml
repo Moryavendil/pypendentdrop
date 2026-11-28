@@ -30,6 +30,7 @@ dependencies = [
 gui = ["pyqtgraph", "PyQt5"]
 cli = ["matplotlib"]
 full = ["matplotlib", "pyqtgraph", "PyQt5"]
+test = ["pytest"]
 
 [tool.hatch.version]
 path = "src/pypendentdrop/__init__.py"
@@ -46,3 +47,5 @@ ppd-gui = "pypendentdrop.gui.gui:main"
 Homepage = "https://github.com/Moryavendil/pypendentdrop"
 Issues = "https://github.com/Moryavendil/pypendentdrop/issues"
 
+[tool.pytest.ini_options]
+testpaths = ["tests"]
