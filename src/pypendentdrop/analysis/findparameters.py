@@ -717,7 +717,9 @@ def optimize_profile(contour:np.ndarray, parameters_initialguess:Parameters,
     parameters_initialguess : Parameters
         The initial guess of the parameters
     to_fit : Tuple[bool, bool, bool, bool, bool], optional
-        Whether of not to fit the parameters todo: better document this (SEE EXAMPLES)
+        Whether or not to fit each parameter, in the order of :meth:`Parameters.get_fitparams`:
+        (gravity angle, tip x position, tip y position, tip radius, capillary length).
+        A parameter set to False is kept at its initial value. By default, all parameters are fitted.
     maxiter : int, optional
         The maximum number of iterations. Depends on the method !
     method : str, optional
@@ -737,11 +739,11 @@ def optimize_profile(contour:np.ndarray, parameters_initialguess:Parameters,
         elif method == 'Nelder-Mead':
             maxiter = 2000 # should not take long
 
-    default_bounds = [(None, None),  # gravity_angle
-                      (None, None),  # y_tip_position
-                      (None, None),  # x_tip_position
-                      (0, None),  # r0_mm
-                      (0, None)] # capillary length (mm)
+    default_bounds = [(None, None),  # gravity_angle (rad)
+                      (None, None),  # x_tip_position (px)
+                      (None, None),  # y_tip_position (px)
+                      (0, None),  # r0 (px)
+                      (0, None)] # capillary length (px)
 
     fitparams_initial = parameters_initialguess.get_fitparams()
 
