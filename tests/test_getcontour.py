@@ -1,5 +1,6 @@
 import numpy as np
 import pytest
+from PIL import Image
 
 import pypendentdrop as ppd
 
@@ -38,8 +39,29 @@ class TestThreshold:
         rng = np.random.default_rng(0)
         dark, bright = rng.normal(50, 5, 5000), rng.normal(200, 5, 5000)
         image = np.concatenate([dark, bright]).reshape(100, 100)
-        # the threshold separates the two classes (pixels above the threshold are the bright ones)
-        assert dark.max() <= ppd.threshold_otsu(image) < bright.min()
+        # the threshold separates the two classes (pixels above the threshold are the bright ones),
+        # to within the histogram resolution (bins of width 1 centred on integers)
+        assert dark.max() - 0.5 <= ppd.threshold_otsu(image) < bright.min()
+
+    @pytest.mark.parametrize('darkest', [0., 0.2, 0.33, 0.5, 0.67, 0.9])
+    @pytest.mark.parametrize('brightest', [200., 200.2, 200.33, 200.5, 200.67, 200.9])
+    def test_otsu_non_integer_extremes(self, darkest, brightest):
+        """The extremes of the image need not be integers (colour images are averaged into thirds)."""
+        image = np.ones((10, 10))
+        image[5:] = 200.
+        image[0, 0] = darkest
+        image[9, 9] = brightest
+        assert 0 <= ppd.threshold_otsu(image) < 200
+
+    def test_auto_threshold_colour_image_with_fractional_maximum(self, tmp_path, water_2_image):
+        """Averaging the R, G, B channels of a single pixel to 250.33 used to make the threshold jump to 250."""
+        rgb = np.stack([water_2_image.astype(np.uint8)] * 3, axis=-1)
+        rgb[0, 0] = (251, 250, 250)
+        path = tmp_path / 'colour.png'
+        Image.fromarray(rgb).save(path)
+        success, image = ppd.import_image(str(path))
+        assert success and image.max() == pytest.approx(250 + 1/3)
+        assert ppd.auto_threshold(image) == ppd.auto_threshold(water_2_image)
 
     def test_otsu_uniform_image(self):
         assert ppd.threshold_otsu(np.full((10, 10), 42.)) == 42.

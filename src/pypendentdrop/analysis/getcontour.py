@@ -167,7 +167,11 @@ def threshold_otsu(image:np.ndarray) -> float:
     """
     if image.min() == image.max():
         return float(image[0,0])
-    counts, bin_edges = np.histogram(image.ravel(), bins=np.arange(image.min()-0.5, image.max()+.5+1, 1))
+    # Bins of width 1 centred on integers, from the rounded minimum to the rounded maximum, so that the first and last bins
+    # are never empty. (With non-integer extremes, e.g. colour images averaged into thirds, an empty last bin gave a NaN
+    # class mean, which argmax picked: the threshold was the maximum of the image.) Round half up, as bins are [a, b).
+    lowest, highest = np.floor(image.min() + 0.5), np.floor(image.max() + 0.5)
+    counts, bin_edges = np.histogram(image.ravel(), bins=np.arange(lowest - 0.5, highest + 1, 1))
     bin_centers:np.ndarray = (bin_edges[1:] + bin_edges[:-1]) / 2
     # trace(f'bin centers: {bin_centers}') # a bit too much lol
 
