@@ -99,6 +99,11 @@ class ppd_mainwindow(QMainWindow, Ui_PPD_MainWindow):
     def try_to_load_image(self):
         fileName:str = self.imageFileLineEdit.text()
         if self.plotWidget.load_image(filepath=fileName):
+            # allow thresholds over the full range of the image (e.g. 0-65535 for 16-bit images)
+            levelMin, levelMax = self.plotWidget.levelRange
+            self.customThresholdSpinBox.setRange(int(np.floor(levelMin)), int(np.ceil(levelMax)))
+            # the threshold was computed while loading the image, possibly clipped to the previous range
+            self.autoThresholdToggled()
             self.displayStackedWidget.setCurrentIndex(1)
             self.analysisTabs.setTabEnabled(1, True)
         else:
