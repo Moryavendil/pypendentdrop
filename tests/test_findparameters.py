@@ -132,12 +132,11 @@ def test_to_fit_keeps_fixed_parameter(synthetic, fixed):
 
 def guess_from(estimated, r0_mm=None, lcap_mm=None):
     """A copy of the estimated parameters, with the given tip radius and/or capillary length."""
-    guess = ppd.Parameters()
-    guess.set_px_density(estimated.get_px_density())
-    guess.set_a_rad(estimated.get_a_rad())
-    guess.set_xy_px(estimated.get_xy_px())
-    guess.set_r_mm(estimated.get_r_mm() if r0_mm is None else r0_mm)
-    guess.set_l_mm(estimated.get_l_mm() if lcap_mm is None else lcap_mm)
+    guess = estimated.copy()
+    if r0_mm is not None:
+        guess.set_r_mm(r0_mm)
+    if lcap_mm is not None:
+        guess.set_l_mm(lcap_mm)
     return guess
 
 

@@ -69,6 +69,20 @@ class Parameters():
         """"""
         printfn(f"Parameters {'' if descriptor is None else ('(' + descriptor + ')')}" + repr(self))
 
+    def copy(self) -> 'Parameters':
+        """Returns a copy of these parameters.
+
+        The copy is independent: modifying it does not modify the original, and vice versa.
+
+        Returns
+        -------
+        parameters : Parameters
+            A new object with the same values (drop parameters, pixel density, gravity and density contrast).
+        """
+        new = type(self)()
+        new.__dict__.update(self.__dict__) # all the attributes are numbers (or None): a shallow copy is independent
+        return new
+
     ###### PIXEL SPACING / SIZE / DENSITY
     def get_px_density(self) -> float:
         """Get the density of pixels, in px/mm. Use ``set_px_density`` to set it.
@@ -877,12 +891,7 @@ def optimize_profile(contour:np.ndarray, parameters_initialguess:Parameters,
                 f'The fit probably ended in a wrong local minimum: try a better initial estimation.')
 
 
-    # copy `by hand'
-    # todo implement a copy method for the Parameters class and use it here
-    parameters_opti = Parameters()
-    parameters_opti.set_px_density(parameters_initialguess.get_px_density())
-    parameters_opti.set_g(parameters_initialguess.get_g())
-    parameters_opti.set_d(parameters_initialguess.get_d())
+    parameters_opti = parameters_initialguess.copy()
     # update with the optimized values
     parameters_opti.set_a_rad(minimization.x[0])
     parameters_opti.set_x_px(minimization.x[1])

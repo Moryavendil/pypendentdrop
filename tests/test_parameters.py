@@ -86,6 +86,39 @@ def test_zero_pixel_density_is_unset(params):
     assert not params.can_optimize()
 
 
+def test_copy(params):
+    params.set_gravityacc(9.78)
+    params.set_densitycontrast(0.8)
+    clone = params.copy()
+    assert clone is not params
+    assert type(clone) is ppd.Parameters
+    assert clone.get_fitparams() == params.get_fitparams()
+    assert (clone.get_px_density(), clone.get_g(), clone.get_d()) == (50., 9.78, 0.8)
+    assert clone.get_surface_tension_mN() == params.get_surface_tension_mN()
+
+
+def test_copy_is_independent(params):
+    clone = params.copy()
+    clone.set_x_px(0.)
+    clone.set_r_mm(2.)
+    clone.set_px_density(10.)
+    clone.set_g(1.)
+    assert params.get_x_px() == 100.
+    assert params.get_r_mm() == pytest.approx(1.5)
+    assert params.get_px_density() == 50.
+    assert params.get_g() == 9.81
+    # and the other way around
+    params.set_a_deg(-3.)
+    assert clone.get_a_deg() == pytest.approx(2.)
+
+
+def test_copy_of_empty_parameters():
+    clone = ppd.Parameters().copy()
+    assert clone.get_fitparams() == [None] * 5
+    assert clone.get_px_density() is None
+    assert (clone.get_g(), clone.get_d()) == (9.81, 1.00)
+
+
 def test_can_estimate_and_optimize(params):
     assert params.can_estimate()
     assert params.can_optimize()
