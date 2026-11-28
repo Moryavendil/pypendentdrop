@@ -7,7 +7,7 @@ def generate_parser(program_name:str=None):
         description=f'PyPendentDrop - {program_name}',
         epilog=f'', add_help=True)
     parser.add_argument('-n', metavar='FILENAME', help='filename', type=argparse.FileType('rb'))
-    parser.add_argument('-p', metavar='PXL_DENSITY', help='Pixel density (mm/px)', type=float)
+    parser.add_argument('-p', metavar='PXL_DENSITY', help='Pixel density (px/mm)', type=float)
     parser.add_argument('-g', metavar='GRAVITY', help='Acceleration of gravity (typically 9.81)', type=float)
     parser.add_argument('-d', metavar='DELTARHO', help='Density contrast, in kg/L (typically 1.00 for water/air)', type=float)
     parser.add_argument('-o', metavar='OUTPUTFILE', help='Generate graphs [optional:file prefix]', type=str, nargs='?', const='drop', default = None)
