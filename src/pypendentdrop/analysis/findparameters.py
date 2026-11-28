@@ -726,14 +726,55 @@ def compute_gap_dimensionless_fromfitparams(fitparams:Fitparams, contour) -> flo
     difference = np.abs(trapezoid(DX1**2, Y1)) + np.abs(trapezoid(DX2**2, Y2))
     return difference
 
+# Below this dimensionless tip radius r0/lcap (a Bond number of 0.0025), the drop is a sphere to within any
+# measurement precision: the capillary length cannot be measured, and the profile integration becomes very slow.
+_MIN_TIP_RADIUS = 0.05
+# Value of the fit objective for unusable parameters (much larger than any gap in px^3)
+_UNUSABLE_PARAMETERS_PENALTY = 1e30
+# Above this RMS distance between the contour and the optimized profile, the fit probably ended in a wrong local minimum
+# (on test images, correct fits are at 0.1-0.4 px, and wrong minima at more than 6 px)
+_RMS_DISTANCE_WARNING_PX = 2.
+
+def _usable_fitparams(fitparams:Fitparams) -> bool:
+    """Whether a profile can be computed and compared to a contour with these parameters."""
+    values = np.array(fitparams, dtype=float) # None becomes NaN
+    if values.shape != (5,) or not np.all(np.isfinite(values)):
+        return False
+    r0_px, capillary_length_px = values[3], values[4]
+    return r0_px > 0 and capillary_length_px > 0 and r0_px / capillary_length_px >= _MIN_TIP_RADIUS
+
+def _fit_objective(fitparams:Fitparams, contour:np.ndarray) -> float:
+    """The quantity minimized by :func:`optimize_profile`: the gap between the contour and the profile, in px^3.
+
+    The dimensionless gap is measured in units of the capillary length, so it is the gap in px^3 divided by lcap_px^3:
+    minimizing it would reward large capillary lengths, and the fit would drift towards lcap -> infinity.
+    """
+    if not _usable_fitparams(fitparams):
+        return _UNUSABLE_PARAMETERS_PENALTY
+    return compute_gap_dimensionless_fromfitparams(fitparams, contour) * fitparams[4]**3
+
+def _rms_distance_px(fitparams:Fitparams, contour:np.ndarray) -> float:
+    """Approximate RMS horizontal distance between the contour and the profile, in px.
+
+    The gap in px^3 is divided by the total height of the two sides of the contour, taken as twice its vertical extent.
+    """
+    height_px = contour[1].max() - contour[1].min()
+    return float(np.sqrt(_fit_objective(fitparams, contour) / (2 * height_px)))
+
 # compute the optimal profile
 def optimize_profile(contour:np.ndarray, parameters_initialguess:Parameters,
                      to_fit:Optional[List[bool]]=None,
                      maxiter:Optional[int]=None, method:Optional[str]=None) -> Tuple[bool, Parameters]:
     """Computes the optimized parameters for the given ``contour``.
 
-    Minimises the :func:`dimensionless gap <pypendentdrop.compute_gap_dimensionless>` between the contour and the computed profile,
+    Minimises the gap between the contour and the computed profile, measured in pixels
+    (the :func:`dimensionless gap <pypendentdrop.compute_gap_dimensionless>` times the cube of the capillary length in px),
     using scipy's ``minimize``.
+
+    The fit fails if the initial guess is not usable (missing values, or a tip radius smaller than 0.05 capillary length,
+    i.e. a drop too small or too spherical for its capillary length to be measured), and if it ends on such values.
+    A warning is logged if the optimized profile is far from the contour (RMS distance above 2 px), which happens when
+    the fit ends in a wrong local minimum, typically because of a poor initial guess.
 
     Parameters
     ----------
@@ -752,6 +793,10 @@ def optimize_profile(contour:np.ndarray, parameters_initialguess:Parameters,
 
     Returns
     -------
+    success : bool
+        Whether the optimization succeeded.
+    parameters : Parameters
+        The optimized parameters if the optimization succeeded, ``parameters_initialguess`` otherwise.
 
     """
     if method is None:
@@ -772,6 +817,11 @@ def optimize_profile(contour:np.ndarray, parameters_initialguess:Parameters,
 
     fitparams_initial = parameters_initialguess.get_fitparams()
 
+    if not _usable_fitparams(fitparams_initial):
+        warning(f'optimize_profile: the initial guess cannot be used ({parameters_initialguess}). '
+                f'All the parameters must be set, and the tip radius must be at least {_MIN_TIP_RADIUS} capillary length.')
+        return False, parameters_initialguess
+
     bounds = [default_bounds[i] if to_fit[i] else (fitparams_initial[i], fitparams_initial[i]) for i in range(len(fitparams_initial))]
 
     # we remove the top 5 pixels, i.e. the points too close to the top edge
@@ -791,21 +841,40 @@ def optimize_profile(contour:np.ndarray, parameters_initialguess:Parameters,
     trace(f'Contour shape: {contour.shape} (min-max = {contour.min()}-{contour.max()})')
     trace(f'Optimization: {method} method (options: {options})')
 
+    def run_minimization(x0):
+        return minimize(_fit_objective, x0=x0, args=(contour_opti,), bounds=bounds, method=method, options=options)
+
     t1 = time.time()
-    minimization = minimize(compute_gap_dimensionless_fromfitparams, x0=np.array(fitparams_initial), args=(contour_opti),
-                            bounds=bounds, method=method, options=options)
+    minimization = run_minimization(np.array(fitparams_initial))
+    n_iterations, n_calls = minimization.nit, minimization.nfev
+    if minimization.success:
+        # Nelder-Mead may stop before reaching the minimum when its simplex collapses: restarting once from the
+        # result (with a new simplex) fixes this, and costs little when the minimum was already reached.
+        restart = run_minimization(minimization.x)
+        n_iterations, n_calls = n_iterations + restart.nit, n_calls + restart.nfev
+        if restart.success and restart.fun <= minimization.fun:
+            minimization = restart
     t2 = time.time()
     debug(f'optimize_profile: Optimisation time: {int((t2-t1)*1000)} ms')
 
-    optimization_success = minimization.success
-
-    debug(f'optimize_profile: {minimization.nit} iterations, {minimization.nfev} calls to function')
+    debug(f'optimize_profile: {n_iterations} iterations, {n_calls} calls to function')
     trace(f'optimize_profile: Minimization message: {minimization.message}')
 
     if not(minimization.success):
         info('Minimizaton failed')
         debug(f'Minimization unsuccessful: {minimization.message}')
         return False, parameters_initialguess
+
+    if not _usable_fitparams(minimization.x):
+        info('Minimizaton failed')
+        debug(f'Minimization ended on unusable parameters: {minimization.x}')
+        return False, parameters_initialguess
+
+    rms_distance_px = _rms_distance_px(minimization.x, contour_opti)
+    debug(f'optimize_profile: RMS distance between the contour and the optimized profile: {round(rms_distance_px, 3)} px')
+    if rms_distance_px > _RMS_DISTANCE_WARNING_PX:
+        warning(f'optimize_profile: the optimized profile is far from the contour (RMS distance {round(rms_distance_px, 1)} px). '
+                f'The fit probably ended in a wrong local minimum: try a better initial estimation.')
 
 
     # copy `by hand'

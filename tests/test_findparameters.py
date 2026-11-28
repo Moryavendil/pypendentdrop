@@ -69,10 +69,12 @@ class TestProfile:
 
 @pytest.mark.parametrize('px_per_mm, r0_mm, lcap_mm', [
     (57., 1.6, 2.7),  # water-like
-    (80., 1.2, 2.0),  # a liquid with a smaller capillary length (the initial guess is always 2.7 mm)
+    (80., 1.2, 2.0),  # liquids with a smaller capillary length (the initial guess is always 2.7 mm)
+    (100., 0.9, 1.5), # (this one made the fit hang, drifting towards very small tip radii)
+    (30., 3.6, 6.0),  # a liquid with a larger capillary length
     (57., 1.3, 2.7),  # a smaller drop
 ])
-def test_recovers_known_parameters_of_synthetic_drop(px_per_mm, r0_mm, lcap_mm):
+def test_recovers_known_parameters_of_synthetic_drop(px_per_mm, r0_mm, lcap_mm, caplog):
     image, (x_tip, y_tip) = make_synthetic_drop(px_per_mm=px_per_mm, r0_mm=r0_mm, lcap_mm=lcap_mm)
     threshold = ppd.auto_threshold(image)
     contour = ppd.detect_main_contour(image, threshold)
@@ -84,8 +86,10 @@ def test_recovers_known_parameters_of_synthetic_drop(px_per_mm, r0_mm, lcap_mm):
     assert estimated.get_r_mm() == pytest.approx(r0_mm, rel=0.15)
     assert estimated.get_a_deg() == pytest.approx(0, abs=1)
 
-    success, optimized = ppd.optimize_profile(contour, estimated)
+    with caplog.at_level(logging.WARNING, logger='pypendentdrop'):
+        success, optimized = ppd.optimize_profile(contour, estimated)
     assert success
+    assert 'far from the contour' not in caplog.text
     assert optimized.get_r_mm() == pytest.approx(r0_mm, rel=0.01)
     assert optimized.get_l_mm() == pytest.approx(lcap_mm, rel=0.01)
     assert optimized.get_x_px() == pytest.approx(x_tip, abs=0.5)
@@ -124,6 +128,71 @@ def test_to_fit_keeps_fixed_parameter(synthetic, fixed):
     assert final[fixed] == pytest.approx(initial[fixed], rel=1e-9, abs=1e-12)
     for i in set(range(5)) - {fixed}:
         assert final[i] != initial[i]
+
+
+def guess_from(estimated, r0_mm=None, lcap_mm=None):
+    """A copy of the estimated parameters, with the given tip radius and/or capillary length."""
+    guess = ppd.Parameters()
+    guess.set_px_density(estimated.get_px_density())
+    guess.set_a_rad(estimated.get_a_rad())
+    guess.set_xy_px(estimated.get_xy_px())
+    guess.set_r_mm(estimated.get_r_mm() if r0_mm is None else r0_mm)
+    guess.set_l_mm(estimated.get_l_mm() if lcap_mm is None else lcap_mm)
+    return guess
+
+
+@pytest.mark.parametrize('lcap_mm_initial', [1.5, 4.0, 6.0, 10.0])
+def test_fit_converges_from_a_distant_capillary_length(synthetic, lcap_mm_initial):
+    """The fit used to drift towards infinite capillary lengths (and report success) when starting above ~4 mm."""
+    contour, estimated = synthetic
+    success, optimized = ppd.optimize_profile(contour, guess_from(estimated, lcap_mm=lcap_mm_initial))
+    assert success
+    assert optimized.get_l_mm() == pytest.approx(2.7, rel=0.01)
+    assert optimized.get_r_mm() == pytest.approx(1.6, rel=0.01)
+
+
+def test_fit_converges_from_a_small_tip_radius(synthetic):
+    """The fit used to hang when starting from a too small tip radius."""
+    contour, estimated = synthetic
+    success, optimized = ppd.optimize_profile(contour, guess_from(estimated, r0_mm=0.6))
+    assert success
+    assert optimized.get_l_mm() == pytest.approx(2.7, rel=0.01)
+    assert optimized.get_r_mm() == pytest.approx(1.6, rel=0.01)
+
+
+def test_wrong_minimum_is_reported(synthetic, caplog):
+    """From a very poor initial tip radius (5x too small), the fit may end in a wrong local minimum: it must say so."""
+    contour, estimated = synthetic
+    with caplog.at_level(logging.WARNING, logger='pypendentdrop'):
+        success, optimized = ppd.optimize_profile(contour, guess_from(estimated, r0_mm=0.3))
+    assert success
+    fit_is_correct = optimized.get_l_mm() == pytest.approx(2.7, rel=0.01)
+    warned = 'far from the contour' in caplog.text
+    assert fit_is_correct != warned
+
+
+@pytest.mark.parametrize('r0_mm, lcap_mm', [
+    (0.05, 2.7),  # tip radius / capillary length below 0.05
+    (0., 2.7),
+    (1.6, 0.),
+])
+def test_unusable_initial_guess_fails(synthetic, r0_mm, lcap_mm, caplog):
+    contour, estimated = synthetic
+    guess = guess_from(estimated, r0_mm=r0_mm, lcap_mm=lcap_mm)
+    with caplog.at_level(logging.WARNING, logger='pypendentdrop'):
+        success, optimized = ppd.optimize_profile(contour, guess)
+    assert not success
+    assert optimized is guess
+    assert 'initial guess cannot be used' in caplog.text
+
+
+def test_incomplete_initial_guess_fails(synthetic):
+    contour, estimated = synthetic
+    guess = guess_from(estimated)
+    guess.set_x_px(None)
+    success, optimized = ppd.optimize_profile(contour, guess)
+    assert not success
+    assert optimized is guess
 
 
 def test_large_gravity_angle_is_rejected(caplog):
