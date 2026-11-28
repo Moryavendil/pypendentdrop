@@ -1,4 +1,11 @@
 import argparse
+import os
+
+def existing_file(path:str) -> str:
+    """Argument type for a path to an existing file (replaces argparse.FileType, deprecated in Python 3.14)."""
+    if not os.path.isfile(path):
+        raise argparse.ArgumentTypeError(f"can't open '{path}': no such file")
+    return path
 
 def generate_parser(program_name:str=None):
     program_name = program_name or ""
@@ -6,7 +13,7 @@ def generate_parser(program_name:str=None):
         prog=program_name,
         description=f'PyPendentDrop - {program_name}',
         epilog=f'', add_help=True)
-    parser.add_argument('-n', metavar='FILENAME', help='filename', type=argparse.FileType('rb'))
+    parser.add_argument('-n', metavar='FILENAME', help='filename', type=existing_file)
     parser.add_argument('-p', metavar='PXL_DENSITY', help='Pixel density (px/mm)', type=float)
     parser.add_argument('-g', metavar='GRAVITY', help='Acceleration of gravity (typically 9.81)', type=float)
     parser.add_argument('-d', metavar='DELTARHO', help='Density contrast, in kg/L (typically 1.00 for water/air)', type=float)

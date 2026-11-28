@@ -49,6 +49,7 @@ def main():
         imagefile:str = str(input('Image file path: '))
         logger.debug(f'Image path provided: {imagefile}')
         import_success, img = import_image(imagefile)
+    logger.debug(f'Import image successful.')
 
     ### Getting the pixel density
     px_per_mm = args.p
@@ -65,13 +66,6 @@ def main():
         px_per_mm:str = str(input('Pixel density (px/mm): '))
         logger.debug(f'Pixel density provided: {px_per_mm} px/mm')
     px_per_mm:float = float(px_per_mm)
-
-    import_success, img = import_image(imagefile)
-    if import_success:
-        logger.debug(f'Import image successful.')
-    else:
-        logger.error(f'Could not retreive the image at {imagefile}')
-        sys.exit(200)
 
     height, width = img.shape
     logger.debug(f'Image shape: {height}x{width}')

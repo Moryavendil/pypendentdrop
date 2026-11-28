@@ -2,10 +2,12 @@ import builtins
 import logging
 import re
 import sys
+import warnings
 
 import pytest
 
 from pypendentdrop import cli
+from pypendentdrop.ppd_parse import generate_parser
 
 from conftest import TESTDATA
 
@@ -102,6 +104,38 @@ def test_zero_pixel_density_is_asked_again(monkeypatch, capsys):
 
     assert len(prompts) == 1 and 'Pixel density (px/mm)' in prompts[0]
     assert printed_value(capsys.readouterr().out, 'Surface tension gamma') == pytest.approx(70.96, rel=5e-3)
+
+
+def test_image_path_is_parsed_as_a_path():
+    """-n gives the path of the file (argparse.FileType, which opened the file, is deprecated since Python 3.14)."""
+    path = str(TESTDATA / 'water_2.tif')
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', PendingDeprecationWarning)
+        warnings.simplefilter('error', DeprecationWarning)
+        args = generate_parser('test').parse_args(['-n', path])
+    assert args.n == path
+
+
+def test_missing_image_file(monkeypatch, capsys, tmp_path):
+    args = list(WATER_2_ARGS)
+    args[args.index('-n') + 1] = tmp_path / 'does_not_exist.tif'
+    assert run_cli(monkeypatch, *args) == 2 # argparse usage error, no interactive prompt
+    assert "can't open" in capsys.readouterr().err
+
+
+def test_file_that_is_not_an_image_is_asked_again(monkeypatch, capsys, tmp_path):
+    not_an_image = tmp_path / 'notes.txt'
+    not_an_image.write_text('not an image')
+    prompts = []
+    def fake_input(prompt=''):
+        prompts.append(prompt)
+        return str(TESTDATA / 'water_2.tif')
+    monkeypatch.setattr(builtins, 'input', fake_input)
+
+    args = list(WATER_2_ARGS)
+    args[args.index('-n') + 1] = not_an_image
+    assert run_cli(monkeypatch, *args) == 0
+    assert len(prompts) == 1 and 'Image file path' in prompts[0]
 
 
 def test_help_shows_pixel_density_unit(monkeypatch, capsys):
