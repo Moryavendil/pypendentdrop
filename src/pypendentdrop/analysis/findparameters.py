@@ -1,5 +1,6 @@
 from typing import Tuple, Union, Optional, Dict, Any, List
 import math
+import warnings
 import numpy as np
 from scipy.integrate import odeint, trapezoid
 from scipy.optimize import minimize
@@ -91,6 +92,20 @@ class Parameters():
     def set_px_spacing(self, pixel_spacing:float) -> None:
         self._px_per_mm = None if ((pixel_spacing or 0) == 0) else 1/pixel_spacing
 
+    def _px_to_mm(self, length_px:Optional[float]) -> Optional[float]:
+        """Converts a length from px to mm, or returns None if the length or the pixel density is unknown (None or 0)."""
+        return None if (length_px is None or not self._px_per_mm) else length_px / self._px_per_mm
+    def _mm_to_px(self, length_mm:Optional[float], setter_name:str) -> Optional[float]:
+        """Converts a length from mm to px for the public setters, warning if the pixel density is unknown (None or 0)."""
+        if length_mm is None:
+            return None
+        if not self._px_per_mm:
+            warnings.warn(f'Parameters.{setter_name}: the pixel density is not set, so a length in mm cannot be converted '
+                          f'to px and the value {length_mm} mm is ignored. Set the pixel density first (set_px_density).',
+                          stacklevel=3)
+            return None
+        return length_mm * self._px_per_mm
+
     ### ANGLE OF GRAVITY SHORT VERSION
     def get_a_rad(self) -> float:
         return self._a_rad
@@ -151,9 +166,9 @@ class Parameters():
     def set_r_px(self, r0_px:float) -> None:
         self._r_px = r0_px
     def get_r_mm(self) -> float:
-        return None if (self._px_per_mm is None or self._r_px is None) else self._r_px / self._px_per_mm
+        return self._px_to_mm(self._r_px)
     def set_r_mm(self, r0_mm:float) -> None:
-        self._r_px = None if (r0_mm is None or self._px_per_mm is None) else r0_mm * self._px_per_mm
+        self._r_px = self._mm_to_px(r0_mm, 'set_r_mm')
 
     ### TIP RADIUS OF CURVATURE LONG VERSION
     def get_tipradius_px(self) -> float:
@@ -180,9 +195,10 @@ class Parameters():
         self._r_px = r0_px
     def get_tipradius_mm(self) -> float:
         """Get the radius of curvature at the tip, in millimeters. Use ``set_tipradius_mm`` to set it."""
-        return None if (self._px_per_mm is None or self._r_px is None) else self._r_px / self._px_per_mm
+        return self._px_to_mm(self._r_px)
     def set_tipradius_mm(self, r0_mm:float) -> None:
-        self._r_px = None if (r0_mm is None or self._px_per_mm is None) else r0_mm * self._px_per_mm
+        """Set the radius of curvature at the tip, in millimeters. The pixel density must be set first."""
+        self._r_px = self._mm_to_px(r0_mm, 'set_tipradius_mm')
 
     ### CAPILLARY LENGTH SHORT VERSION
     def get_l_px(self) -> float:
@@ -190,9 +206,9 @@ class Parameters():
     def set_l_px(self, lcap_px:float) -> None:
         self._l_px = lcap_px
     def get_l_mm(self) -> float:
-        return None if (self._px_per_mm is None or self._l_px is None) else self._l_px / self._px_per_mm
+        return self._px_to_mm(self._l_px)
     def set_l_mm(self, lcap_mm:float) -> None:
-        self._l_px = None if (lcap_mm is None or self._px_per_mm is None) else lcap_mm * self._px_per_mm
+        self._l_px = self._mm_to_px(lcap_mm, 'set_l_mm')
 
     ### CAPILLARY LENGTH LONG VERSION
     def get_caplength_mm(self) -> float:
@@ -209,14 +225,14 @@ class Parameters():
         return self.get_l_mm()
     def set_caplength_mm(self, lcap_mm:float):
         """
-        Manually sets the capillary length, in millimeters.
+        Manually sets the capillary length, in millimeters. The pixel density must be set first.
 
         Parameters
         ----------
         lcap_mm : float
             The capillary length, in millimeters.
         """
-        self.set_l_mm(lcap_mm=lcap_mm)
+        self._l_px = self._mm_to_px(lcap_mm, 'set_caplength_mm')
     def get_caplength_px(self) -> float:
         """
         Returns the capillary length, in pixels.
