@@ -38,6 +38,7 @@ They are skipped if `pyqtgraph` or a Qt binding is not installed.
 | `test_cli.py`              | The command-line interface (`ppd-cli`)                                                         |
 | `test_gui.py`              | The graphical interface (`ppd-gui`)                                                            |
 | `test_logfacility.py`      | Console output and verbosity                                                                   |
+| `test_examplescript.py`    | `examplescript.py` runs, whether the optimization succeeds or not                              |
 | `test_docs.py`             | The commands mentioned in the README and the documentation exist                               |
 
 The synthetic drops (`make_synthetic_drop` in `conftest.py`) are anti-aliased images of a drop computed from
