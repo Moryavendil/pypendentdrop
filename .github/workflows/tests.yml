@@ -17,6 +17,8 @@ jobs:
   test:
     name: Python ${{ matrix.python-version }}
     runs-on: ubuntu-latest
+    # the suite takes ~15 s: fail quickly if a fit hangs, instead of after GitHub's default of 6 hours
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
