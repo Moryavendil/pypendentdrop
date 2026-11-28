@@ -1,4 +1,5 @@
 import logging
+import sys
 from . import logger
 
 def trace(msg:str):
@@ -73,7 +74,14 @@ class CustomFormatter(logging.Formatter):
         formatter = logging.Formatter(log_fmt)
         return formatter.format(record)
 
+_console_handler = None
+
 def set_verbose(verbose:int):
+    """Displays the messages of pypendentdrop in the console (stderr), with the given verbosity.
+
+    Can be called several times: the console handler is created once, then only its level is changed.
+    """
+    global _console_handler
     level = logging.WARNING
     if verbose == 1:
         level=logging.INFO
@@ -82,12 +90,12 @@ def set_verbose(verbose:int):
     elif verbose > 2:
         level=logging.TRACE
 
-
     logger.setLevel(level)
 
-    ch = logging.StreamHandler()
-    ch.setLevel(level)
-
-    ch.setFormatter(CustomFormatter())
-
-    logger.addHandler(ch)
+    if _console_handler is None:
+        _console_handler = logging.StreamHandler()
+        _console_handler.setFormatter(CustomFormatter())
+        logger.addHandler(_console_handler)
+    else:
+        _console_handler.setStream(sys.stderr) # in case sys.stderr was replaced since the last call
+    _console_handler.setLevel(level)
