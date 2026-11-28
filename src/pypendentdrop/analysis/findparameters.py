@@ -637,7 +637,11 @@ def integrated_contour(parameters:Parameters) -> np.ndarray:
 
 #compare computed profile to real profile
 def compute_gap_dimensionless(contour:np.ndarray, parameters:Parameters) -> float:
-    """The dimensionless area between the detected contour and the computed profile.
+    """The dimensionless gap between the detected contour and the computed profile (the quantity minimized by the fit).
+
+    On each side of the drop, the squared horizontal distance between the contour and the profile is integrated
+    along the vertical direction: G = sum over both sides of the integral of (x_contour - x_profile)^2 dz,
+    with all lengths in units of the capillary length. This is not the area between the two curves.
 
     Parameters
     ----------
@@ -655,7 +659,12 @@ def compute_gap_dimensionless(contour:np.ndarray, parameters:Parameters) -> floa
 
     return compute_gap_dimensionless_fromfitparams(fitparams=fitparams, contour=contour)
 def compute_gap_pixel(contour:np.ndarray, parameters:Parameters) -> float:
-    """The area between the detected contour and the computed profile, in squared pixels.
+    """The gap between the detected contour and the computed profile, expressed in squared pixels.
+
+    This is :func:`compute_gap_dimensionless <pypendentdrop.compute_gap_dimensionless>` converted to pixels:
+    G_px = G * l_px^3 is in cubic pixels, and this function returns G_px^(2/3).
+    It is not the area between the two curves: use it to compare fits of the same contour,
+    not as an absolute measure of the fit quality.
 
     Parameters
     ----------
@@ -666,7 +675,7 @@ def compute_gap_pixel(contour:np.ndarray, parameters:Parameters) -> float:
 
     Returns
     -------
-    gap_in_squared_px : float
+    gap_px : float
 
     """
     l_px = parameters.get_l_px()
