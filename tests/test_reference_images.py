@@ -30,9 +30,12 @@ def test_water_2_rotated_matches_water_2(water_2, water_2_rotated):
 
 
 def test_water_1(water_1):
-    # The pixel density of this image is not known precisely, so only quantities in px or dimensionless are checked
+    assert water_1.threshold == 109
     assert water_1.success
     p = water_1.optimized
-    assert p.get_l_px() == pytest.approx(235.4, rel=2e-3)
-    assert p.get_r_px() == pytest.approx(139.0, rel=2e-3)
+    assert p.get_l_mm() == pytest.approx(2.478, rel=2e-3)
+    assert p.get_r_mm() == pytest.approx(1.463, rel=2e-3)
     assert p.get_bond() == pytest.approx(0.348, rel=5e-3)
+    assert p.get_a_deg() == pytest.approx(-0.28, abs=0.1)
+    # 95 px/mm, with the default delta rho = 1 kg/L and g = 9.81 m/s^2
+    assert p.get_surface_tension_mN() == pytest.approx(60.25, rel=5e-3)
