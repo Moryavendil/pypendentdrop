@@ -79,7 +79,7 @@ _console_handler = None
 def set_verbose(verbose:int):
     """Displays the messages of pypendentdrop in the console (stderr), with the given verbosity.
 
-    Can be called several times: the console handler is created once, then only its level is changed.
+    Can be called several times: the previous console handler is replaced, so messages are not duplicated.
     """
     global _console_handler
     level = logging.WARNING
@@ -92,10 +92,11 @@ def set_verbose(verbose:int):
 
     logger.setLevel(level)
 
-    if _console_handler is None:
-        _console_handler = logging.StreamHandler()
-        _console_handler.setFormatter(CustomFormatter())
-        logger.addHandler(_console_handler)
-    else:
-        _console_handler.setStream(sys.stderr) # in case sys.stderr was replaced since the last call
+    # Replace the previous handler rather than changing its stream: sys.stderr may have been replaced
+    # (and the previous stream closed) since the last call, and setStream would flush the old stream.
+    if _console_handler is not None:
+        logger.removeHandler(_console_handler)
+    _console_handler = logging.StreamHandler(sys.stderr)
+    _console_handler.setFormatter(CustomFormatter())
     _console_handler.setLevel(level)
+    logger.addHandler(_console_handler)
